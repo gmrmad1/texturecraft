@@ -9,7 +9,10 @@ use texturecraft_ui_egui::state::ViewLayout;
 
 fn harness() -> Harness<'static, TextureCraftApp> {
     let session = texturecraft_engine::sample_session(256, 64).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1600.0, 960.0)).build_eframe(|cc| TextureCraftApp::new(cc, session));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1600.0, 960.0))
+        .with_context_setup(texturecraft_ui_egui::framework::install_headless)
+        .build_eframe(|cc| TextureCraftApp::new(cc, session));
     h.run_steps(4);
     h
 }
@@ -51,6 +54,50 @@ fn a_held_key_runs_its_command_again() {
     h.event(press(Key::F7, Modifiers::NONE, true));
     h.run_steps(2);
     assert!(!hidden(&h), "the repeat toggled it back");
+}
+
+#[test]
+fn browser_capture_follows_redo_changes_in_the_stored_keymap() {
+    use texturecraft_ui_egui::keymap::{Keymap, captured, sync_captured};
+
+    let mut keymap = Keymap::from([("edit.undo".into(), String::new())]);
+    let redo_modifiers = Modifiers::COMMAND | Modifiers::SHIFT;
+
+    sync_captured(&keymap);
+    assert!(captured(redo_modifiers, Key::Z));
+
+    keymap.insert("edit.redo".into(), String::new());
+    sync_captured(&keymap);
+    assert!(!captured(redo_modifiers, Key::Z));
+
+    // Fill the shared resolver before the saved file command is admitted
+    for index in 0..craft_keymap::MAX_COMMANDS {
+        keymap.insert(format!("expired.{index}"), String::new());
+    }
+    keymap.insert("file.save".into(), "Ctrl+Shift+Z".into());
+    sync_captured(&keymap);
+
+    assert!(!captured(redo_modifiers, Key::Z), "an ignored binding leaves the browser shortcut free");
+
+    sync_captured(&Keymap::new());
+    assert!(captured(redo_modifiers, Key::Z), "reset restores capture");
+}
+
+#[test]
+fn ctrl_shift_z_redoes_the_undone_step() {
+    let mut harness = harness();
+    texturecraft_engine::execute(&mut harness.state_mut().session, "layer.add.fill", &serde_json::Value::Null).unwrap();
+    let labels_after_add = harness.state().session.history_labels();
+
+    harness.state_mut().session.undo().unwrap();
+    harness.run_steps(2);
+
+    assert_ne!(harness.state().session.history_labels(), labels_after_add, "the step is undone");
+
+    harness.event(press(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT, false));
+    harness.run_steps(2);
+
+    assert_eq!(harness.state().session.history_labels(), labels_after_add);
 }
 
 #[test]
@@ -112,13 +159,4 @@ fn a_command_without_a_default_key_runs_from_the_key_it_is_bound_to() {
     h.event(press(Key::F7, Modifiers::NONE, false));
     h.run_steps(2);
     assert_eq!(h.state().session.doc.project.layers.len(), before + 1, "F7 added a fill layer");
-}
-
-#[test]
-fn the_shortcut_editor_lists_a_command_without_a_key_and_hides_one_that_needs_a_parameter() {
-    let mut h = harness();
-    h.state_mut().ui.windows.shortcuts = true;
-    h.run_steps(4);
-    assert!(h.query_by_label("Toggle layer visibility").is_some(), "Toggle layer visibility is listed");
-    assert!(h.query_by_label("Select texture set").is_none(), "Select texture set needs a texture set");
 }

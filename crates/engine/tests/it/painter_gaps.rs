@@ -1021,3 +1021,12 @@ fn layer_list_rejects_a_negative_texture_set() {
     let stack = execute(&mut s, "layer.list", &Value::Null).unwrap();
     assert!(stack.as_array().is_some_and(|layers| !layers.is_empty()), "without `ts` the active stack still lists: {stack}");
 }
+
+#[test]
+fn layer_list_rejects_a_texture_set_index_that_exceeds_wasm_usize() {
+    let mut s = session();
+
+    let stack = execute(&mut s, "layer.list", &json!({"ts": 0})).unwrap();
+    assert!(stack.as_array().is_some_and(|layers| !layers.is_empty()), "set zero exists: {stack}");
+    assert!(execute(&mut s, "layer.list", &json!({"ts": 4_294_967_296u64})).is_err(), "overflow must not select set zero");
+}

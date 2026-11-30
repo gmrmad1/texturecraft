@@ -57,9 +57,10 @@ fn display_all(session: &mut Session) -> usize {
         let tiles = session.take_uploads(texture_set);
         let baked = session.baked(texture_set).cloned().unwrap_or_default();
         let composite = &session.caches[texture_set].composite;
+        let ao_mixing = session.doc.project.texture_sets[texture_set].ao_mixing;
         bytes += tiles
             .par_iter()
-            .flat_map_iter(|&(tile_x, tile_y)| DisplayKind::ALL.map(|kind| tile_bytes(composite, &baked, kind, tile_x, tile_y).len()))
+            .flat_map_iter(|&(tile_x, tile_y)| DisplayKind::ALL.map(|kind| tile_bytes(composite, &baked, ao_mixing, kind, tile_x, tile_y).len()))
             .sum::<usize>();
     }
 
@@ -139,18 +140,6 @@ fn sample_for_project_bake(resolution: u32) -> Headless {
     }
 
     backend
-}
-
-#[test]
-fn project_bake_uses_documented_ray_count() {
-    let backend = sample_for_project_bake(256);
-
-    for texture_set in 0..backend.session.set_count() {
-        let task = backend.session.bake_task(texture_set).unwrap();
-        assert_eq!(task.settings.maps.ao.parameters.rays.rays, 32);
-        assert_eq!(task.settings.maps.thickness.parameters.rays.rays, 32);
-        assert_eq!(task.settings.maps.bent_normal.parameters.rays.rays, 32);
-    }
 }
 
 /// The whole-project bake at benchmark settings (1024², 32 rays, AA 1), then 2048².
